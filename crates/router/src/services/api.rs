@@ -451,7 +451,9 @@ where
     .await
     .map(|response| {
         let response = match response {
-            ApplicationResponse::WebhookEvent { response: inner, .. } => *inner,
+            ApplicationResponse::WebhookEvent {
+                response: inner, ..
+            } => *inner,
             other => other,
         };
         logger::info!(api_response =? response);

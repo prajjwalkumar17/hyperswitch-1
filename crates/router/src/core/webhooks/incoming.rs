@@ -131,9 +131,10 @@ pub async fn network_token_incoming_webhooks_wrapper<W: types::OutgoingWebhookTy
         body: &body,
     };
 
-    let (application_response, webhooks_response_tracker, serialized_req, _merchant_id) =
-        Box::pin(network_token_incoming_webhooks_core::<W>(&state, request_details))
-        .await?;
+    let (application_response, webhooks_response_tracker, serialized_req, _merchant_id) = Box::pin(
+        network_token_incoming_webhooks_core::<W>(&state, request_details),
+    )
+    .await?;
 
     logger::info!(incoming_webhook_payload = ?serialized_req);
 
