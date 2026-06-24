@@ -190,7 +190,7 @@ where
     let mut app_state = state.get_ref().clone();
 
     let start_instant = Instant::now();
-    let serialized_request = hyperswitch_masking::masked_serialize(&payload)
+    let mut serialized_request = hyperswitch_masking::masked_serialize(&payload)
         .attach_printable("Failed to serialize json request")
         .change_context(errors::ApiErrorResponse::InternalServerError.switch())?;
 
@@ -316,6 +316,24 @@ where
                     .conf
                     .proxy_status_mapping
                     .extract_connector_http_status_code(headers);
+            } else if let ApplicationResponse::WebhookEvent { response, metadata } = res {
+                serialized_request = metadata.serialized_request.clone();
+
+                if let Some(business_resp) = &metadata.business_response {
+                    serialized_response = Some(business_resp.clone());
+                }
+
+                if let ApplicationResponse::JsonWithHeaders((_, headers)) = response.as_ref() {
+                    if let Some((_, value)) = headers.iter().find(|(key, _)| key == X_HS_LATENCY) {
+                        if let Ok(external_latency) = value.clone().into_inner().parse::<u128>() {
+                            overhead_latency.replace(external_latency);
+                        }
+                    }
+                    extracted_status_code = state
+                        .conf
+                        .proxy_status_mapping
+                        .extract_connector_http_status_code(headers);
+                }
             }
             event_type = res.get_api_event_type().or(event_type);
 
@@ -432,6 +450,10 @@ where
     )
     .await
     .map(|response| {
+        let response = match response {
+            ApplicationResponse::WebhookEvent { response: inner, .. } => *inner,
+            other => other,
+        };
         logger::info!(api_response =? response);
         response
     });
@@ -558,6 +580,7 @@ where
                 ),
             }
         }
+        Ok(ApplicationResponse::WebhookEvent { .. }) => http_response_ok(),
         Err(error) => log_and_return_error_response(error),
     };
 

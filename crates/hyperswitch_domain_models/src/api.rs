@@ -18,6 +18,21 @@ pub enum ApplicationResponse<R> {
     FileData((Vec<u8>, mime::Mime)),
     JsonWithHeaders((R, Vec<(String, hyperswitch_masking::Maskable<String>)>)),
     GenericLinkForm(Box<GenericLinks>),
+    /// `response` controls HTTP behavior; `metadata` is consumed by `server_wrap_util`
+    /// for the single ApiEvent log, replacing the former inner `log_event` that caused
+    /// duplicate rows.
+    WebhookEvent {
+        response: Box<ApplicationResponse<R>>,
+        metadata: WebhookEventMetadata,
+    },
+}
+
+/// Carried by `WebhookEvent`; populated by `incoming_webhooks_wrapper`, consumed by `server_wrap_util`.
+#[derive(Debug, PartialEq)]
+pub struct WebhookEventMetadata {
+    pub event_type: ApiEventsType,
+    pub serialized_request: serde_json::Value,
+    pub business_response: Option<serde_json::Value>,
 }
 
 impl<R> ApplicationResponse<R> {
@@ -28,6 +43,7 @@ impl<R> ApplicationResponse<R> {
     ) -> common_utils::errors::CustomResult<R, common_utils::errors::ValidationError> {
         match self {
             Self::Json(body) | Self::JsonWithHeaders((body, _)) => Ok(body),
+            Self::WebhookEvent { response, .. } => response.get_json_body(),
             Self::TextPlain(_)
             | Self::JsonForRedirection(_)
             | Self::Form(_)
@@ -47,6 +63,7 @@ impl<T: ApiEventMetric> ApiEventMetric for ApplicationResponse<T> {
         match self {
             Self::Json(r) => r.get_api_event_type(),
             Self::JsonWithHeaders((r, _)) => r.get_api_event_type(),
+            Self::WebhookEvent { metadata, .. } => Some(metadata.event_type.clone()),
             _ => None,
         }
     }
